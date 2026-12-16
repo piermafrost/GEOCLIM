@@ -96,7 +96,7 @@ then
     echo ""
     echo "     You must also have installed a netCDF-Fortran library compatible with your"
     echo "     Fortran compiler. The compilation procedure gets the library path with"
-    echo "     \`nc-config --prefix\` or use \"/usr\", if it fails."
+    echo "     \`nf-config --prefix\` or use \"/usr\", if it fails."
     echo "     You can manually specify it with the option '--ncpath path'"
     echo ""
     echo "     Use option '--debug' to compile GEOCLIM with debugging options"

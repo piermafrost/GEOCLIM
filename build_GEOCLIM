@@ -34,7 +34,7 @@ clim_param=""
 clim_param_ending="cyclic"
 clim_param_periods=""
 # do not initialize 'ncpath' => take the environment variable if defined. If not, will be defined in the Makefile
-use_ncconfig_flags=1
+use_nfconfig_flags=1
 n_basin=10
 
 need_value=""
@@ -119,8 +119,8 @@ do
 		display_help=1
 		;;
 
-	    "--no-nc-config-flags")
-		use_ncconfig_flags=0
+	    "--no-nfconfig-flags")
+		use_nfconfig_flags=0
 		;;
 
 	    *)
@@ -271,7 +271,7 @@ then
     echo ""
     echo "     -fc|--compiler|--fortran-compiler compiler_name"
     echo "             Compile GEOCLIM with compiler 'compiler_name'"
-    echo "             If not specified, build_GEOCLIM try and get git with \`nc-config\`."
+    echo "             If not specified, build_GEOCLIM try and get git with \`nf-config\`."
     echo "             If it fails, it uses the default compiler stated in the Makefile."
     echo "             If the given compiler is not installed, it picks the first \"known\""
     echo "             compiler that is installed."
@@ -280,7 +280,7 @@ then
     echo ""
     echo "     --ncpath path"
     echo "             Specify the path of the netCDF-fortran library. If not specified,"
-    echo "             it tries to get it with \`nc-config --prefix\`. It it fails, the"
+    echo "             it tries to get it with \`nf-config --prefix\`. It it fails, the"
     echo "             default path in the Makefile will be used."
     echo ""
     echo "     --mode|--compilation-mode MODE"
@@ -305,10 +305,10 @@ then
     echo "             Same as '--fflags' option, but replacing ALL the flags,"
     echo "             including the netcdf ones (override Makefile variable 'FFLAGS')"
     echo ""
-    echo "     --no-nc-config-flags"
-    echo "             Do not use options from 'nc-config --flibs' and 'nc-config --fflags'."
+    echo "     --no-nfconfig-flags"
+    echo "             Do not use options from 'nf-config --flibs' and 'nf-config --fflags'."
     echo "             Use instead default Makefile netcdf options and netcdf path from"
-    echo "             'nc-config --prefix'"
+    echo "             'nf-config --prefix'"
     echo ""
     echo "     --reset"
     echo "             Delete all compilation intermediate files and executables before"
@@ -725,21 +725,28 @@ DEF_COMP=no
 if [ -z $compiler ]
 then
 
-    # Try compiler stated by `nc-config`:
-    compiler=`nc-config --fc 2> /dev/null`
+    # Try compiler stated by `nf-config`:
+    compiler=`nf-config --fc 2> /dev/null`
 
     if [ $? -eq 0 ]
     then
 	echo ""
-	echo "Default \`nc-config\` compiler: $compiler"
-
-    else # If it did not work (command not found, or other error), get Makefile default compiler:
-	cd 'source/'
-	compiler=`make echo_FC`
-	cd ..
-	DEF_COMP=yes
-	echo ""
-	echo "Default Makefile compiler: $compiler"
+	echo "Default \`nf-config\` compiler: $compiler"
+    else # If nf-config did not work (command not found, or other error):
+        # backward compatibility: try with nc-config
+        compiler=`nc-config --fc 2> /dev/null`
+        if [[ $? -eq 0 && ! -z $compiler ]]
+	then
+	    echo ""
+	    echo "Default \`nc-config\` compiler: $compiler"
+	else # if nc-config dit not work, get Makefile default compiler:
+	    cd 'source/'
+	    compiler=`make echo_FC`
+	    cd ..
+	    DEF_COMP=yes
+	    echo ""
+	    echo "Default Makefile compiler: $compiler"
+	fi
     fi
 
 else # compiler specified:
@@ -806,34 +813,26 @@ fi
 if [ "$ncflags$all_fflags" == "" ]
 then
 
-    hasfortan=`nc-config --has-fortran 2> /dev/null`
-    if [ $? -ne 0 ]
-    then
-	echo ""
-	echo "WARNING: 'nc-config' command not installed. Cannot do automatic configuration"
-	unset ncpath
-
-    elif [[ "$hasfortran" == "no" ]]
+    if [ $use_nfconfig_flags -eq 0 ]
     then
 
-	echo ""
-	echo "WARNING: 'nc-config --has-fortran' has returned 'no' => potential issue with netCDF library."
-	echo "Cannot do automatic configuration"
-	unset ncpath
+       # do not try to get "ncflags", only try to get "ncpath"
+       # -----------------------------------------------------
 
-    else
-
-	if [ $use_ncconfig_flags -eq 1 ]
+	if [ -z $ncpath ] # if no netCDF path given, try and get it from `nf-config`
 	then
 
-	    ncflags="`nc-config --fflags` `nc-config --flibs`"
-	    unset ncpath
-
-	elif [ -z $ncpath ] # if no netCDF path given, try and get it from `nc-config`
-	then
-
-	    ncpath=`nc-config --prefix 2> /dev/null`
-	    test $? -ne 0 && unset ncpath
+	    ncpath=`nf-config --prefix 2> /dev/null`
+	    if [ $? -ne 0 ]
+	    then # BACKWARD COMPATIBILITY: try `nc-config` if `nf-config` does not work
+		hasfortran=`nc-config --has-fortran 2> /dev/null`
+		if [[ $? -eq 0 && "$hasfortran" != "" && "$hasfortran" != "no" ]]
+		then
+		    ncpath=`nc-config --prefix 2> /dev/null`
+		else
+		    unset ncpath
+		fi
+	    fi
 
 	else # If netCDF path was given:
 
@@ -853,6 +852,41 @@ then
 		echo $ncpath
 		exit 1
 	    fi
+
+	fi
+
+    else
+
+        # try to get ncflags from `nf-config` command
+	# -------------------------------------------
+
+	if command -v nf-config > /dev/null 2>&1
+	then
+
+	    ncflags="`nf-config --fflags` `nf-config --flibs`"
+	    unset ncpath
+
+	else
+	    # BACKWARD COMPATIBILITY: try `nc-config` if `nf-config` did not work
+
+	    echo ""
+	    echo "WARNING: 'nf-config' command not installed. Trying 'nc-config' command."
+
+	    hasfortran=`nc-config --has-fortran 2> /dev/null`
+	    if [ $? -ne 0 ]
+	    then
+		echo "WARNING: 'nc-config' command not installed. Cannot do automatic configuration"
+		unset ncpath
+	    elif [[ "$hasfortran" == "" || "$hasfortran" == "no" ]]
+	    then
+		echo "WARNING: 'nc-config --has-fortran' has returned 'no' or ''"
+		echo "Cannot do automatic configuration"
+		unset ncpath
+	    else
+		ncflags="`nc-config --fflags` `nc-config --flibs`"
+		unset ncpath
+	    fi
+
 	fi
 
     fi
